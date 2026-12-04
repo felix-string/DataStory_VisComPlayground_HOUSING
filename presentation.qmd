@@ -75,7 +75,7 @@ annual_rents <- rent_prices |>
 
 A student choosing where to study does not enter one German rental market.
 
-The student enters a **specific city market**, with its own rent level and rate of change.
+The student enters a specific city market, with its own rent level and rate of change.
 
 ::: {.fragment}
 ### The same housing budget can provide very different options across university cities.

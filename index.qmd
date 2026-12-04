@@ -1,380 +1,704 @@
 ---
-title: "Student Housing Affordability Gap in Germany"
-subtitle: "A Visual Data Story"
-authors: "Felix Sandile Thwala & Sibahle Mabhuda"
-format: html
-bibliography: Visual Communication and Data Storytelling.json
+title: "Student Housing Pressure in Germany"
+subtitle: "How changing rental markets affect students across university cities"
+author:
+  - "Felix Sandile Thwala"
+  - "Sibahle Mabhuda"
+date: last-modified
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    number-sections: false
+    code-fold: true
+    code-summary: "Show analysis code"
+    fig-responsive: true
+    theme: cosmo
+bibliography: "Visual Communication and Data Storytelling.json"
+execute:
+  echo: false
+  warning: false
+  message: false
+engine: knitr
 ---
 
-[Slide-deck of the data story](presentation.qmd)
+[View the slide deck](Presentation.qmd)
 
 ```{r}
 #| label: setup
-#| message: false
-#| warning: false
+#| include: false
 
-# Load libraries
 library(tidyverse)
 library(readxl)
-library(janitor)
-library(ggplot2)
+library(scales)
+library(ggrepel)
 library(giscoR)
 library(sf)
-library(ggrepel)
 
-# 1. Load and prepare GREIX data
-greix_data <- read_excel(
-  "data/City_Metrics_rents_sales-Mietpreis-Transaktionspreisindex.xlsx"
-)
+# Consistent colours
+orange <- "#E8672C"
+blue   <- "#1769AA"
+green  <- "#2D8C63"
+grey   <- "#C7CED4"
+dark_grey <- "#4D5963"
 
-# 2. Load E8 data
-e8_agg <- read_excel(
-  "data/E8_topic_E__Housing_situation.xlsx",
+# Data files
+price_file <- "data/City_metrics_public_10-2026.xlsx"
+index_file <- "data/City_Metrics_rents_sales-Mietpreis-Transaktionspreisindex.xlsx"
+e8_file    <- "data/E8_topic_E__Housing_situation.xlsx"
+
+stopifnot(file.exists(price_file))
+stopifnot(file.exists(index_file))
+stopifnot(file.exists(e8_file))
+
+# Read the data
+rent_prices <- read_excel(price_file)
+rent_index  <- read_excel(index_file)
+e8_housing  <- read_excel(
+  e8_file,
   sheet = "housing_form_aggregated_all",
   skip = 3
 )
 
-# 3. Create DE context
-de_context_wide <- e8_agg |>
-  filter(FG == "all_students", FGI == "all", I == "accom_aggregated") |>
-  select(indicator_item = II, DE) |>
-  mutate(country_iso2 = "DE", DE = as.numeric(DE)) |>
-  pivot_wider(
-    names_from = indicator_item,
-    values_from = DE,
-    names_prefix = "de_share_"
-  ) |>
-  rename(
-    de_share_parents = de_share_1,
-    de_share_student_accom = de_share_2,
-    de_share_partner_children = de_share_3,
-    de_share_other_persons = de_share_4,
-    de_share_alone = de_share_5
-  )
-
-# 4. Merge
-merged_data <- greix_data |>
-  mutate(country_iso2 = "DE") |>
-  left_join(de_context_wide, by = "country_iso2")
-
-# 5. Create continuous time variable
-plot_data <- merged_data |>
-  mutate(Time = Year + (Quarter - 1) / 4)
-
-```
-
-1. Introduction
-Our central question: How is the student housing affordability gap changing across German university cities?
-
-Students searching for accommodation compete within the wider private rental market. Because the same student budget does not provide the same housing options everywhere, this report investigates the differences in asking rents across selected German university cities using GREIX rental market data. We examine whether previously affordable cities are experiencing faster rental growth and how this exposes students to structural vulnerabilities.
-
-2. Analysis
-To answer our central question, we break the analysis down into five specific sub-questions, using different visualisations to build the story. 
-
-3.1. Q1: How affordable are German university cities currently?
-This first chart establishes the baseline by comparing the average rent index in the most recent year across all cities.
-
-```{r}
-#| label: fig-q1
-#| echo: false
-#| fig-cap: "Current Affordability Gap: Average Rent Index by City."
-
-latest_year <- max(plot_data$Year, na.rm = TRUE)
-
-bar_data <- plot_data |>
-  filter(Year == latest_year) |>
-  group_by(City) |>
-  summarize(Avg_Rent_Index = mean(Rent_Index, na.rm = TRUE)) |>
-  arrange(Avg_Rent_Index)
-
-ggplot(
-  bar_data,
-  aes(
-    x = reorder(City, Avg_Rent_Index),
-    y = Avg_Rent_Index,
-    fill = Avg_Rent_Index
-  )
-) +
-  geom_col() +
-  coord_flip() +
-  scale_fill_viridis_c(option = "magma", direction = -1) + 
-  theme_minimal() +
-  labs(x = "City", y = "Average Rent Index", fill = "Index") +
-  theme(legend.position = "none")
-
-```
-
-
-As seen in @fig-q1, cities like Berlin, Leipzig, and Potsdam currently command the highest rent indices, while cities like Erfurt and Dresden remain relatively affordable.
-
-3.2. Q2: Which cities are experiencing the fastest rental growth?
-We then look at the change in rent over time to see where housing pressure is intensifying most rapidly.
-
-```{r}
-#| label: fig-q2
-#| echo: false
-#| fig-cap: "Rental Growth: Absolute change in Rent Index over time."
-
-growth_data <- plot_data |>
-  group_by(City) |>
-  summarize(
-    start_rent = mean(
-      Rent_Index[
-        Year == min(
-          Year, na.rm = TRUE)], 
-          na.rm = TRUE),
-    end_rent = mean(Rent_Index[Year == max(Year, na.rm = TRUE)], na.rm = TRUE)
-  ) |>
-  mutate(rent_change = end_rent - start_rent) |>
-  arrange(rent_change)
-
-ggplot(
-  growth_data,
-  aes(x = reorder(City, rent_change), y = rent_change, fill = rent_change)
-) +
-  geom_col() +
-  coord_flip() +
-  scale_fill_viridis_c(option = "plasma", direction = -1) + 
-  theme_minimal() +
-  labs(x = "City", y = "Change in Rent Index", fill = "Increase") +
-  theme(legend.position = "none")
-
-```
-
-@fig-q2 reveals that cities like Berlin, Leipzig, and Potsdam are not only the most expensive but also experienced the fastest absolute growth. This suggests that previously "cheaper" alternatives are rapidly catching up, leaving students with fewer affordable options.
-
-### 3.2.5. Q2.5: The Spatial Distribution of Affordability
-To make the affordability gap geographically intuitive, we map the current rent index and rent growth across German university cities.
-
-```{r}
-#| label: fig-q2-5
-#| echo: false
-#| message: false
-#| fig-cap: "Spatial Map: Rent Index and Growth by City."
-
-# 1. Get Germany map outline
-germany_map <- gisco_get_countries(country = "Germany", resolution = "3")
-
-# 2. Create a reference table for the cities in your dataset
-city_coords <- tribble(
-  ~City, ~lon, ~lat,
-  "Berlin", 13.4050, 52.5200,
-  "Bonn", 7.0982, 50.7374,
-  "Dortmund", 7.4653, 51.5136,
-  "Dresden", 13.7373, 51.0504,
-  "Düsseldorf", 6.7735, 51.2277,
-  "Erfurt", 11.0299, 50.9848,
-  "Frankfurt am Main", 8.6821, 50.1109,
-  "Hamburg", 9.9937, 53.5511,
-  "Karlsruhe", 8.4037, 49.0069,
-  "Köln", 6.9603, 50.9375,
-  "Leipzig", 12.3731, 51.3397,
-  "Lübeck", 10.6866, 53.8655,
-  "München", 11.5820, 48.1351,
-  "Münster", 7.6261, 51.9607,
-  "Potsdam", 13.0645, 52.3906,
-  "Stuttgart", 9.1829, 48.7758,
-  "Wiesbaden", 8.2473, 50.0782
+selected_cities <- c(
+  "Berlin", "Bonn", "Bremen", "Dresden",
+  "Frankfurt am Main", "Hamburg", "Köln",
+  "Leipzig", "München", "Münster"
 )
 
-# 3. Join coordinates with the latest rent data
-map_data <- bar_data |>
-  inner_join(city_coords, by = "City") |>
-  st_as_sf(coords = c("lon", "lat"), crs = 4326)
+# Complete annual, nominal observations for the city analysis
+annual_rents <- rent_prices |>
+  filter(
+    City %in% selected_cities,
+    is.na(Quarter),
+    is.na(Month),
+    Inflation_adjusted == 0,
+    Year >= 2015,
+    Year <= 2025
+  )
 
-# 4. Plot the map
-ggplot() +
-  # Base map of Germany
-  geom_sf(
-    data = germany_map,
-    fill = "#E8F4EA",
-    color = "#A5C9A5",
-    linewidth = 0.5
-  ) +
-  # City markers (size based on current rent index)
-  geom_sf(
-    data = map_data,
-    aes(size = Avg_Rent_Index),
-    color = "#D32F2F",
-    alpha = 0.8
-  ) +
-  # Add city labels (using ggrepel to avoid overlapping)
-  geom_text_repel(
-    data = map_data,
-    aes(label = City, geometry = geometry),
-    stat = "sf_coordinates",
-    size = 3,
-    min.segment.length = 0,
-    box.padding = 0.5
-  ) +
-  scale_size_continuous(range = c(2, 8), name = "Rent Index") +
-  theme_void() +
-  theme(legend.position = "right")
+# Current rents
+rent_2025 <- annual_rents |>
+  filter(Year == 2025) |>
+  arrange(MED_PRICE_SQM) |>
+  mutate(
+    highlight = case_when(
+      City == "München" ~ "Highest",
+      City == "Dresden" ~ "Lowest",
+      TRUE ~ "Other"
+    )
+  )
 
-```
+rent_gap <- max(rent_2025$MED_PRICE_SQM, na.rm = TRUE) -
+  min(rent_2025$MED_PRICE_SQM, na.rm = TRUE)
 
-The map reveals that the highest rents (largest markers) are concentrated in major metropolitan areas like Berlin, Munich, and Frankfurt, while eastern cities like Leipzig and Dresden show smaller markers, visually confirming the spatial inequality of student housing affordability.
+# Rental growth
+rent_growth <- annual_rents |>
+  filter(Year %in% c(2015, 2025)) |>
+  select(City, Year, MED_PRICE_SQM) |>
+  pivot_wider(
+    names_from = Year,
+    values_from = MED_PRICE_SQM,
+    names_prefix = "rent_"
+  ) |>
+  drop_na(rent_2015, rent_2025) |>
+  mutate(
+    growth = 100 * (rent_2025 - rent_2015) / rent_2015,
+    highlight = case_when(
+      City == "Berlin" ~ "Fastest",
+      City == "Leipzig" ~ "Lower-cost growth",
+      City == "Dresden" ~ "Slower growth",
+      TRUE ~ "Other"
+    )
+  ) |>
+  arrange(growth)
 
-3.3. Q3: How does inflation impact the real rental burden?
-High rents are exacerbated by general inflation. This chart compares nominal rent increases with inflation-adjusted (real) rents.
-
-```{r}
-#| label: fig-q3
-#| echo: false
-#| fig-cap: "Inflation Impact: Nominal vs. Inflation-Adjusted Rent Index."
-
-inflation_trend <- plot_data |>
-  group_by(Time, Inflation_adjusted) |>
-  summarize(
-    Avg_Rent_Index = mean(Rent_Index, na.rm = TRUE), .groups = "drop"
+# Student housing arrangements
+student_housing <- e8_housing |>
+  filter(
+    FG == "all_students",
+    FGI == "all",
+    I == "accom_aggregated"
+  ) |>
+  transmute(
+    indicator = as.character(II),
+    percentage = as.numeric(DE)
   ) |>
   mutate(
-    Type = ifelse(
-      Inflation_adjusted == 1,
-      "Inflation Adjusted (Real)",
-      "Nominal"
+    housing_type = case_when(
+      indicator == "1" ~ "With parents",
+      indicator == "2" ~ "Student accommodation",
+      indicator == "3" ~ "With partner or children",
+      indicator == "4" ~ "With other people",
+      indicator == "5" ~ "Living alone",
+      TRUE ~ NA_character_
+    )
+  ) |>
+  filter(!is.na(housing_type))
+
+if (max(student_housing$percentage, na.rm = TRUE) <= 1) {
+  student_housing <- student_housing |>
+    mutate(percentage = percentage * 100)
+}
+```
+
+# Student housing pressure is reshaping university choices
+
+*Students study within one national higher-education system, but they enter local rental markets with very different prices and growth patterns. An analysis of GREIX and EUROSTUDENT 8 data shows that some lower-cost university cities are becoming more expensive quickly, while dedicated student accommodation reaches only a minority of students.*
+
+A student choosing between universities in München, Leipzig and Dresden is not only choosing a degree programme. The student is also choosing between different housing markets. In one city, a small apartment may require a substantial share of the student’s monthly resources. In another, the same-sized apartment may remain comparatively affordable. These differences shape the practical meaning of university access because students must find somewhere to live before they can fully participate in academic life. Housing is often one of the largest monthly expenses faced by students. Students also tend to have limited financial flexibility, particularly when they depend on family support, public funding or part-time employment. A sudden increase in rent can therefore affect more than accommodation choice. It can influence the university a student attends, the distance travelled to campus, the number of hours worked, whether the student shares accommodation and whether independent living is financially possible.
+
+This report investigates how student housing pressure is changing across selected German university cities. It addresses three connected questions:
+
+1. How large is the current asking-rent gap across selected university cities?
+2. Which lower-cost cities are becoming more expensive quickly?
+3. How many students have access to dedicated student accommodation?
+
+The report uses rental-market evidence from the German Real Estate Index, known as GREIX, and information on students’ housing arrangements from EUROSTUDENT 8. Together, the two datasets show that student housing pressure is shaped by both changing local rental markets and the limited reach of dedicated student accommodation.
+
+> **Main insight:** Students enter sharply different private rental markets, and rapid rent growth in some previously cheaper cities means that lower-cost university alternatives are becoming less secure.
+
+# One country, but many rental markets
+
+Germany has one national higher-education system, but it does not have one uniform housing market (Göhausen, 2024). Rental conditions are shaped locally by population growth, housing supply, employment opportunities, university demand, transport access and the wider attractiveness of each city (Leishman & Goel,2025; Sani, Mohammed & Usman, 2023). The result is that two students enrolled in the same type of programme can face very different housing conditions because they study in different cities. Students are particularly sensitive to these differences. Many require smaller and relatively affordable properties located close to campuses or public transport. They may compete for these properties with young professionals, low-income households and other renters seeking similar accommodation. When supply does not keep pace with demand, asking rents can rise and lower-cost listings can become more difficult to find.
+
+A city with a lower asking rent may initially appear to be a safer option for students. However, the current price level alone does not provide a complete picture. If rents in that city are rising quickly, its position as a lower-cost alternative may weaken over time. This report therefore examines both the present rental level and the direction in which each city is moving. The term housing pressure is used deliberately. A complete measure of affordability would compare total housing costs with the financial resources available to students. The current datasets do not provide city-level student income, utilities, heating costs or all final contracted rents. Asking rents are therefore treated as an indicator of the market pressure students may encounter when looking for accommodation, not as a complete rent-to-income affordability measure.
+
+# Two datasets reveal two sides of the story
+
+## GREIX rental-market data
+
+The [GREIX Rental Price Index](https://www.kielinstitut.de/research/research-centers/macroeconomics/macrofinance/rental-price-index/) provides asking-rent information for German cities and regions. Its downloadable data include rents in euros per square metre and rental indices at annual, quarterly and monthly frequencies. The index is based on regular rental listings from the VALUE market database and uses statistical methods to account for differences in property characteristics. The principal variables used in this report are city, year, median asking rent per square metre, rental-price index and inflation-adjustment status. The main city comparison uses complete annual nominal observations from 2015 to 2025. Monthly and quarterly rows are excluded from annual comparisons so that the same market period is not counted more than once. The analysis focuses on Berlin, Bonn, Bremen, Dresden, Frankfurt am Main, Hamburg, Köln, Leipzig, München and Münster. The selected cities provide a mixture of high-cost metropolitan markets, medium-cost cities and historically lower-cost university alternatives.
+
+## EUROSTUDENT 8 housing data
+
+The [EUROSTUDENT database](https://database.eurostudent.eu/drm/) provides indicators on the social and economic conditions of students across participating countries. EUROSTUDENT 8 covers the 2021–2024 round and allows users to compare all students and specific student groups. Topic E contains information on student housing arrangements. For Germany, the data show the proportion of students who live with parents, in dedicated student accommodation, with a partner or children, with other people, or alone. These categories provide the student-specific part of the story by showing the reach of dedicated student accommodation and the variety of alternative housing arrangements. The EUROSTUDENT information is national, while GREIX provides city-level market data. The datasets are therefore not merged row by row. GREIX is used to describe local rental-market pressure, while EUROSTUDENT provides national context regarding where students live. The connection is made through the narrative and the interpretation of the combined evidence.
+
+# How the evidence was analysed
+
+The report uses three analytical dimensions: current level, change over time and student exposure. The **current level** is measured through median asking rent per square metre in 2025. The median is preferred to the average because it is less affected by a small number of unusually expensive listings.
+
+The **change over time** is measured through the percentage increase in median asking rent between 2015 and 2025. The calculation is:
+
+**Rental growth = ((2025 median rent − 2015 median rent) ÷ 2015 median rent) × 100**
+
+This standardises the comparison between cities that began at different rental levels.
+
+The **student exposure** dimension uses EUROSTUDENT 8 to examine housing arrangements in Germany. The percentage living in dedicated student accommodation is compared with the percentages living with parents, partners or children, other people, or alone. The report also examines nominal and inflation-adjusted GREIX rent indices. Nominal values show the observed increase before inflation is removed. Inflation-adjusted values indicate how the rent index changed relative to the general price level.
+
+# A €13.17 rental gap separates München and Dresden
+
+```{r}
+#| label: fig-rent-gap
+#| echo: false
+#| fig-cap: "Median asking rent per square metre in selected German university cities, 2025."
+#| fig-alt: "Horizontal bar chart showing München as the highest-rent city and Dresden as the lowest-rent city in the selected sample."
+#| fig-width: 11
+#| fig-height: 6
+
+ggplot(
+  rent_2025,
+  aes(
+    x = reorder(City, MED_PRICE_SQM),
+    y = MED_PRICE_SQM,
+    fill = highlight
+  )
+) +
+  geom_col(width = 0.7) +
+  geom_text(
+    aes(label = paste0("€", number(MED_PRICE_SQM, accuracy = 0.01))),
+    hjust = -0.12,
+    size = 3.8
+  ) +
+  coord_flip() +
+  scale_fill_manual(
+    values = c(
+      "Highest" = orange,
+      "Lowest" = green,
+      "Other" = grey
+    )
+  ) +
+  scale_y_continuous(
+    limits = c(0, 25),
+    breaks = seq(0, 25, 5),
+    labels = label_number(prefix = "€")
+  ) +
+  labs(
+    title = paste0(
+      "A €", number(rent_gap, accuracy = 0.01),
+      " gap separates the highest and lowest city"
+    ),
+    subtitle = "Median asking rent per square metre, 2025",
+    x = NULL,
+    y = "Median asking rent per m²",
+    caption = "Source: GREIX. Annual nominal asking rents."
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    legend.position = "none",
+    panel.grid.major.y = element_blank(),
+    plot.title = element_text(face = "bold")
+  )
+```
+
+The first major finding is the size of the difference between the selected cities. München recorded the highest median asking rent in the sample in 2025, at €22.40 per square metre. Literature also confirms this findings by highlighting that Munich consistently records the highest property prices and rents in Germany, driven by sustained population growth and strong economic performance (Ehrhardt, Eichhorn, Koomen & Jehling, 2026; Ammann, 2021). Dresden recorded the lowest value, at €9.23 per square metre. The difference between the two cities was therefore €13.17 per square metre. Frankfurt am Main followed München at €16.95 per square metre. Berlin, Hamburg and Köln formed a similar high-cost group, with median asking rents close to €15 per square metre. Bremen, Leipzig and Dresden remained at the lower end of the selected sample. These differences show why university choice is also a housing choice. A student entering the private market in München encounters a fundamentally different cost environment from a student searching in Dresden. The figure does not show what every student actually pays. It shows the advertised rental conditions students may encounter when entering the wider private housing market.
+
+# A small apartment makes the difference more concrete
+
+```{r}
+#| label: monthly-calculation
+#| include: false
+
+munich_rate <- rent_2025 |>
+  filter(City == "München") |>
+  pull(MED_PRICE_SQM)
+
+dresden_rate <- rent_2025 |>
+  filter(City == "Dresden") |>
+  pull(MED_PRICE_SQM)
+
+munich_30 <- munich_rate * 30
+dresden_30 <- dresden_rate * 30
+monthly_gap <- munich_30 - dresden_30
+```
+
+A standardised apartment comparison translates the price-per-square-metre gap into an understandable monthly amount. For an illustrative 30-square-metre apartment, the base asking rent would be approximately **`r paste0("€", number(munich_30, accuracy = 1))` in München** and **`r paste0("€", number(dresden_30, accuracy = 1))` in Dresden**. The estimated monthly difference is approximately **`r paste0("€", number(monthly_gap, accuracy = 1))`**. This comparison is not intended to represent the exact home occupied by every student. Students may live in smaller rooms, shared apartments, student residences or family homes. Nevertheless, it illustrates the financial significance of differences in local asking rents. Over a 12-month period, the illustrative difference would exceed €4,700. The calculation excludes utilities, heating, deposits, furnishing costs and other charges. It should therefore be interpreted as a comparison of base asking rents rather than total monthly housing expenditure.
+
+# Lower-cost did not always mean slow-growing
+
+```{r}
+#| label: fig-rent-growth
+#| echo: false
+#| fig-cap: "Percentage change in median asking rent across selected university cities, 2015 to 2025."
+#| fig-alt: "Horizontal bar chart showing Berlin and Leipzig with the highest rent growth and Dresden with the lowest growth."
+#| fig-width: 11
+#| fig-height: 6
+
+ggplot(
+  rent_growth,
+  aes(
+    x = reorder(City, growth),
+    y = growth,
+    fill = highlight
+  )
+) +
+  geom_col(width = 0.7) +
+  geom_text(
+    aes(label = paste0(round(growth), "%")),
+    hjust = -0.15,
+    size = 3.8
+  ) +
+  coord_flip() +
+  scale_fill_manual(
+    values = c(
+      "Fastest" = orange,
+      "Lower-cost growth" = "#F4A261",
+      "Slower growth" = green,
+      "Other" = grey
+    )
+  ) +
+  scale_y_continuous(
+    limits = c(0, max(rent_growth$growth) * 1.15),
+    labels = label_percent(scale = 1)
+  ) +
+  labs(
+    title = "Lower-cost did not always mean slow-growing",
+    subtitle = "Change in median asking rent, 2015 to 2025",
+    x = NULL,
+    y = "Growth",
+    caption = "Source: GREIX. Annual nominal asking rents."
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    legend.position = "none",
+    panel.grid.major.y = element_blank(),
+    plot.title = element_text(face = "bold")
+  )
+```
+
+Current prices tell only part of the story. Rental growth reveals whether lower-cost cities are retaining their relative position. Berlin recorded the fastest increase in the selected sample, with median asking rent rising by approximately 81% between 2015 and 2025. Leipzig followed with an increase of approximately 68%. Leipzig is especially important to the data story. The city started the study period with one of the lowest asking rents, but its subsequent increase was among the highest. A city can therefore remain cheaper than München while becoming less secure as a lower-cost alternative. Bremen and München both recorded growth of approximately 54%. Münster and Köln increased by approximately 51%, while Hamburg rose by approximately 50%. Dresden recorded the slowest increase in the selected sample, at approximately 35%. This result prevents an overly simple conclusion. Not every relatively inexpensive city followed the same path.
+
+# Previously cheaper cities followed different paths
+
+```{r}
+#| label: fig-city-pathways
+#| echo: false
+#| fig-cap: "Median asking rent in 2015 compared with rental growth between 2015 and 2025."
+#| fig-alt: "Scatter plot showing city starting rents and subsequent growth, with Leipzig and Bremen in the lower-start faster-growth group and Dresden in the slower-growth group."
+#| fig-width: 11
+#| fig-height: 6
+
+median_start <- median(rent_growth$rent_2015, na.rm = TRUE)
+median_growth <- median(rent_growth$growth, na.rm = TRUE)
+
+relationship_data <- rent_growth |>
+  mutate(
+    group = case_when(
+      rent_2015 < median_start & growth > median_growth ~
+        "Lower start, faster growth",
+      City == "Dresden" ~
+        "Lower start, slower growth",
+      TRUE ~ "Other cities"
     )
   )
 
 ggplot(
-  inflation_trend,
+  relationship_data,
   aes(
-    x = Time,
-    y = Avg_Rent_Index,
-    color = Type,
-    linetype = Type
+    x = rent_2015,
+    y = growth,
+    label = City,
+    colour = group
+  )
+) +
+  geom_vline(
+    xintercept = median_start,
+    linetype = "dashed",
+    colour = "grey60"
+  ) +
+  geom_hline(
+    yintercept = median_growth,
+    linetype = "dashed",
+    colour = "grey60"
+  ) +
+  geom_point(size = 4) +
+  geom_text_repel(
+    size = 3.5,
+    box.padding = 0.45,
+    max.overlaps = Inf,
+    show.legend = FALSE
+  ) +
+  scale_colour_manual(
+    values = c(
+      "Lower start, faster growth" = orange,
+      "Lower start, slower growth" = green,
+      "Other cities" = blue
+    )
+  ) +
+  scale_x_continuous(labels = label_number(prefix = "€")) +
+  scale_y_continuous(labels = label_percent(scale = 1)) +
+  labs(
+    title = "Previously cheaper cities followed different paths",
+    subtitle = "Starting asking rent in 2015 compared with growth to 2025",
+    x = "Median asking rent in 2015 per m²",
+    y = "Growth from 2015 to 2025",
+    colour = NULL,
+    caption = "Source: GREIX."
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    legend.position = "bottom",
+    plot.title = element_text(face = "bold")
+  )
+```
+
+The relationship between starting rent and subsequent growth reveals different city pathways. Leipzig and Bremen occupy the most important position for the central story. Both began with comparatively lower asking rents but experienced above-average growth. Their rental markets therefore became more pressured during the study period. Dresden followed a different pathway. It also began with a comparatively low asking rent, but its growth remained below the sample median. Dresden therefore remained an important lower-cost exception. München began with the highest rent and continued to grow, showing that an already expensive market can remain under upward pressure. The visual demonstrates that the affordability map is shifting, but not uniformly. It would be inaccurate to claim that all lower-cost cities are becoming unaffordable at the same rate. The stronger conclusion is that some lower-cost alternatives are becoming less secure while others remain comparatively stable.
+
+# A spatial view adds geographical context
+
+```{r}
+#| label: fig-spatial
+#| echo: false
+#| message: false
+#| warning: false
+#| fig-cap: "Current asking rents and rental growth across selected German university cities."
+#| fig-alt: "Map of Germany with selected university cities, where colour represents current asking rent and point size represents rental growth."
+#| fig-width: 9
+#| fig-height: 7
+
+city_coordinates <- tribble(
+  ~City, ~longitude, ~latitude,
+  "Berlin", 13.4050, 52.5200,
+  "Bonn", 7.0982, 50.7374,
+  "Bremen", 8.8017, 53.0793,
+  "Dresden", 13.7373, 51.0504,
+  "Frankfurt am Main", 8.6821, 50.1109,
+  "Hamburg", 9.9937, 53.5511,
+  "Köln", 6.9603, 50.9375,
+  "Leipzig", 12.3731, 51.3397,
+  "München", 11.5820, 48.1351,
+  "Münster", 7.6261, 51.9607
+)
+
+map_data <- rent_2025 |>
+  select(City, MED_PRICE_SQM) |>
+  left_join(
+    rent_growth |>
+      select(City, growth),
+    by = "City"
+  ) |>
+  left_join(city_coordinates, by = "City")
+
+germany_map <- gisco_get_countries(
+  country = "Germany",
+  resolution = "3"
+)
+
+ggplot() +
+  geom_sf(
+    data = germany_map,
+    fill = "#F1F5F2",
+    colour = "#91B79A",
+    linewidth = 0.5
+  ) +
+  geom_point(
+    data = map_data,
+    aes(
+      x = longitude,
+      y = latitude,
+      size = growth,
+      colour = MED_PRICE_SQM
+    ),
+    alpha = 0.85
+  ) +
+  geom_text_repel(
+    data = map_data,
+    aes(
+      x = longitude,
+      y = latitude,
+      label = City
+    ),
+    size = 3.2,
+    box.padding = 0.4,
+    point.padding = 0.3,
+    min.segment.length = 0,
+    max.overlaps = Inf
+  ) +
+  scale_colour_viridis_c(
+    option = "magma",
+    direction = -1,
+    name = "Rent per m²",
+    labels = label_number(prefix = "€")
+  ) +
+  scale_size_continuous(
+    range = c(3, 9),
+    name = "Growth (%)"
+  ) +
+  coord_sf(
+    xlim = c(5.5, 15.5),
+    ylim = c(47, 55.5),
+    expand = FALSE
+  ) +
+  labs(
+    title = "High rents and rapid growth are not confined to one region",
+    subtitle = "Colour shows 2025 rent; size shows growth from 2015 to 2025",
+    caption = "Source: GREIX."
+  ) +
+  theme_void(base_size = 12) +
+  theme(
+    legend.position = "right",
+    plot.title = element_text(face = "bold")
+  )
+```
+
+The map adds spatial context. München and Frankfurt am Main display relatively high current asking rents, while Berlin and Leipzig demonstrate that strong rental growth occurs in different parts of Germany. Dresden remains a comparatively lower-rent and slower-growth exception. Current price and growth must therefore be considered together rather than reduced to one geographical pattern.
+
+# Inflation explains part, but not all, of the increase
+
+```{r}
+#| label: fig-inflation
+#| echo: false
+#| fig-cap: "Nominal and inflation-adjusted GREIX quarterly rent indices."
+#| fig-alt: "Line chart in which the nominal rent index rises strongly while the inflation-adjusted index rises more slowly."
+#| fig-width: 11
+#| fig-height: 6
+
+inflation_data <- rent_index |>
+  filter(
+    str_to_lower(City) == "greix",
+    !is.na(Quarter)
+  ) |>
+  mutate(
+    time = Year + (Quarter - 1) / 4,
+    type = if_else(
+      Inflation_adjusted == 1,
+      "Inflation-adjusted index",
+      "Nominal index"
+    )
+  )
+
+ggplot(
+  inflation_data,
+  aes(
+    x = time,
+    y = Rent_Index,
+    colour = type
   )
 ) +
   geom_line(linewidth = 1.2) +
-  scale_color_manual(
+  scale_colour_manual(
     values = c(
-      "Nominal" = "firebrick",
-      "Inflation Adjusted (Real)" = "steelblue"
+      "Nominal index" = orange,
+      "Inflation-adjusted index" = blue
     )
   ) +
-  theme_minimal() +
   labs(
+    title = "Part of the rent increase remains after inflation",
+    subtitle = "GREIX quarterly rent index",
     x = "Year",
-    y = "Average Rent Index",
-    color = "Metric",
-    linetype = "Metric"
+    y = "Rent index",
+    colour = NULL,
+    caption = "Source: GREIX rental and transaction price index."
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    legend.position = "bottom",
+    plot.title = element_text(face = "bold")
   )
-
 ```
 
-As @fig-q3 demonstrates, the real cost of housing is outpacing general inflation, meaning students' purchasing power is being eroded significantly.
+The nominal GREIX rental index rose substantially over the study period, particularly after 2021. However, nominal values include the effects of general price inflation. The inflation-adjusted index provides a different view. It increased more slowly and experienced periods of decline, but it still ended above its initial level. The distance between the nominal and inflation-adjusted indices shows how much general inflation influenced the observed rental increase. At the same time, the positive long-term movement in the real index indicates that inflation does not explain the entire change. This distinction matters to students. If rents rise at the same rate as other prices, students still face higher nominal payments. If rents also rise in real terms, housing becomes more expensive relative to the general price level. The available data do not show whether individual student incomes increased at the same rate, so the exact change in student purchasing power cannot be calculated.
 
-3.4. Q4: How exposed are students to the private rental market?
-To understand who is affected by these rent hikes, we analyze the E8 dataset to see where German students actually live.
+# The story turns: dedicated student housing reaches only a minority
 
 ```{r}
-#| label: fig-q4
+#| label: fig-student-housing
 #| echo: false
-#| fig-cap: "Student Housing Exposure in Germany (National E8 Data)."
+#| fig-cap: "Housing arrangements of students in Germany."
+#| fig-alt: "Horizontal bar chart showing that 12.9 percent of students live in student accommodation, the smallest of five housing categories."
+#| fig-width: 11
+#| fig-height: 6
 
-e8_plot_data <- de_context_wide |>
-  select(-country_iso2) |>
-  pivot_longer(cols = everything(), names_to = "Housing_Type", values_to = "Percentage") |>
+student_housing <- student_housing |>
   mutate(
-    Housing_Type = case_when(
-      Housing_Type == "de_share_parents" ~ "With Parents",
-      Housing_Type == "de_share_student_accom" ~ "Student Accommodation",
-      Housing_Type == "de_share_partner_children" ~ "With Partner/Children",
-      Housing_Type == "de_share_other_persons" ~ "With Others (Friends, etc.)",
-      Housing_Type == "de_share_alone" ~ "Living Alone"
+    highlight = if_else(
+      housing_type == "Student accommodation",
+      "Student accommodation",
+      "Other arrangement"
     )
   )
 
-ggplot(e8_plot_data, aes(x = "Germany", y = Percentage, fill = Housing_Type)) +
-  geom_col(width = 0.4) +
+ggplot(
+  student_housing,
+  aes(
+    x = reorder(housing_type, percentage),
+    y = percentage,
+    fill = highlight
+  )
+) +
+  geom_col(width = 0.7) +
+  geom_text(
+    aes(label = paste0(number(percentage, accuracy = 0.1), "%")),
+    hjust = -0.12,
+    size = 3.8
+  ) +
   coord_flip() +
-  scale_fill_brewer(palette = "Set2") +
-  theme_minimal() +
-  labs(x = "", y = "Percentage of Students (%)", fill = "Housing Type") +
-  theme(legend.position = "bottom")
-
-```
-
-@fig-q4 highlights a critical vulnerability: only a small fraction of students (around 13%) are protected by student accommodation. The vast majority are forced into the private rental market.
-
-3.5. Q5: Which student demographics are most vulnerable?
-Finally, we break down housing arrangements by age group to see how vulnerability changes as students progress through their studies.
-
-```{r}
-#| label: fig-q5
-#| echo: false
-#| fig-cap: "Housing Vulnerability by Age Group."
-
-e8_age_data <- e8_agg |>
-  filter(FG == "e_age", I == "accom_aggregated") |>
-  select(Age_Group = FGI, Indicator = II, DE) |>
-  mutate(DE = as.numeric(DE)) |>
-  filter(Indicator %in% c("1", "2", "5")) |>
-  mutate(
-    Housing = case_when(
-      Indicator == "1" ~ "With Parents",
-      Indicator == "2" ~ "With Partner/Spouse",
-      Indicator == "5" ~ "Living Alone"
+  scale_fill_manual(
+    values = c(
+      "Student accommodation" = orange,
+      "Other arrangement" = grey
     )
+  ) +
+  scale_y_continuous(
+    limits = c(0, max(student_housing$percentage, na.rm = TRUE) * 1.2),
+    labels = label_percent(scale = 1)
+  ) +
+  labs(
+    title = "Dedicated student housing reaches only a minority",
+    subtitle = "Housing arrangements of students in Germany",
+    x = NULL,
+    y = "Students",
+    caption = "Source: EUROSTUDENT 8, Topic E."
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    legend.position = "none",
+    panel.grid.major.y = element_blank(),
+    plot.title = element_text(face = "bold")
   )
-
-ggplot(e8_age_data, aes(x = Age_Group, y = DE, fill = Housing)) +
-  geom_col(position = "dodge") +
-  scale_fill_brewer(palette = "Set1") +
-  theme_minimal() +
-  labs(x = "Age Group", y = "Percentage (%)", fill = "Living Arrangement") +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))
-
 ```
 
-@fig-q5 shows that while younger students (<22) often live with parents, students aged 22-29 are overwhelmingly pushed into the private market (living alone or with partners). These older students are hit hardest by soaring rents.
+The GREIX evidence shows that local rental markets differ and that some lower-cost cities are changing rapidly. The EUROSTUDENT evidence explains why wider market conditions matter to students. Only 12.9% of students in Germany live in dedicated student accommodation. Approximately 25.6% live with parents, 25.3% live with a partner or children, 20.1% live with other people and 16.1% live alone. Students outside dedicated accommodation are not automatically private renters. Those living with parents may have limited direct exposure to market rent, while students living with partners or other people may share costs. Nevertheless, the result shows that dedicated student housing has limited reach. Most students rely on other housing arrangements, many of which are connected to local housing-market conditions. This is the turning point of the data story. Rising rents would be less significant to students if most had access to affordable, dedicated accommodation. Instead, the low accommodation share means that the wider rental market remains highly relevant.
 
-4. Discussion
+# Two forms of pressure now meet
 
-The Widening Affordability Gap
-Our analysis reveals a compounding crisis in German student housing. While cities like Berlin already command the highest rent indices (@fig-q1), the fastest rental growth is occurring in cities that students have historically relied upon for affordability (@fig-q2).
+The evidence points to two connected sources of student housing pressure.
 
-Crucially, our inflation-adjusted analysis (@fig-q3) shows that the real cost of renting is outpacing general inflation, meaning students' purchasing power is being eroded significantly. The visual storytelling of the E8 dataset uncovers why this is devastating: only around 13% of students are protected by student accommodation (@fig-q4). Furthermore, as students grow older, they are pushed out of parental homes and into the exposed private market (@fig-q5).
+## Local rental-market pressure
 
-5. Conclusion
-The student housing affordability gap in Germany is not just a matter of high prices; it is a structural issue. As university cities become increasingly gentrified, students are left highly exposed to private market fluctuations with very little institutional housing to shield them. Policy interventions must address both the absolute lack of student housing and the rapid inflation of the private rental market.
+- Asking rents differ significantly between university cities.
+- Some comparatively cheaper cities are experiencing rapid rental growth.
+- Part of the rental increase remains after accounting for general inflation.
+- The identity of lower-cost university alternatives is changing.
 
-6. Data Source {.appendix}
-GREIX rental market data (City Metrics).
+## Limited student-specific housing coverage
 
-Eurostudent E8 Topic E: Housing situation.
+- Dedicated student accommodation houses only 12.9% of students.
+- Students rely on a wide range of other housing arrangements.
+- Exposure to private-market conditions differs between student groups.
+- National student housing provision does not remove local rental-market pressure.
 
-7. References {.unnumbered .appendix}
+Together, these conditions create an uneven housing environment. Students do not experience the same pressure in every city, nor do they have the same access to alternatives.
+
+# What the evidence means
+
+## Location matters
+
+The same monthly budget can produce very different housing options. Students may need to compromise on size, location, privacy or travel time depending on the city. The €13.17 per-square-metre gap between München and Dresden demonstrates how much local conditions can influence the practical cost of studying.
+
+## Timing matters
+
+A city that was affordable for earlier student cohorts may not remain affordable. Rapid growth can reduce the reliability of historical assumptions about where students can live cheaply. The Leipzig result is especially important because it shows how a lower-cost starting point can be followed by strong growth.
+
+## Housing type matters
+
+Students living with parents or in dedicated student accommodation may have different levels of protection from private rental-market pressure. Students living alone or searching for shared private housing may be more directly exposed. The EUROSTUDENT categories do not provide exact city-level rent burdens, but they show that student circumstances are not uniform.
+
+## University access may be affected
+
+Housing conditions can influence where students apply, whether they accept an offer, how far they commute and how many hours they work. These outcomes are not measured directly in the current datasets, but they identify important questions for future student-housing research and university planning.
+
+# What the evidence cannot establish
+
+The project has several limitations. First, GREIX measures advertised asking rents rather than final rents agreed in signed contracts. Existing tenants may pay lower rents than people entering the market. Second, GREIX describes the wider rental market rather than student-only accommodation. The findings therefore show the market conditions students may encounter, not the exact rent paid by every student. Third, the project does not include city-level student income. A full affordability ratio would require both housing costs and available financial resources. Fourth, the 30-square-metre apartment is an illustrative standard rather than an observed average student dwelling. Fifth, EUROSTUDENT data are national and cannot show how housing arrangements differ between München, Leipzig, Dresden and the other selected cities. Finally, the analysis is descriptive. It identifies patterns but does not prove that student demand caused the rental increases.
+
+# Lower-cost university alternatives are becoming less secure
+
+The findings show that students enter sharply different local housing markets. München remains the highest-cost city in the selected sample, but the wider story is not limited to traditionally expensive markets. Berlin, Leipzig and Bremen experienced substantial rental growth. Leipzig is particularly important because it combined a lower starting rent with one of the fastest increases. Dresden, by contrast, remained a lower-cost and slower-growth exception. The affordability map is therefore shifting rather than disappearing uniformly. Some lower-cost alternatives are becoming less secure, while other cities continue to offer comparatively lower rents. The student-specific evidence strengthens the importance of this conclusion. With only 12.9% of students living in dedicated student accommodation, wider rental-market conditions remain central to the student housing experience.
+
+# A better response requires better local evidence
+
+## Expand dedicated student accommodation
+
+Additional accommodation should be considered in cities where student demand and rental growth are both high. Expansion decisions should consider current rents, rental growth, enrolment patterns and existing accommodation capacity.
+
+## Publish city-level student housing indicators
+
+Germany needs more accessible city-level data on student rent, income, dwelling type and access to student residences. These indicators would make it possible to calculate a genuine student rent-to-income ratio rather than relying on market pressure as a proxy.
+
+## Monitor emerging pressure points
+
+Policy attention should not focus only on cities that are already expensive. Rapidly growing, lower-cost cities should be monitored before affordable alternatives weaken further. Leipzig and Bremen illustrate why the speed of change matters alongside the current rent level.
+
+## Connect student policy with wider housing policy
+
+Student housing cannot be separated completely from local housing supply, transport, planning and private-market regulation. Universities, student service organisations and municipalities need coordinated housing strategies.
+
+# Conclusion
+
+Student housing pressure in Germany is shaped by both geography and access. Students enter local rental markets with very different price levels, and some previously lower-cost cities are becoming increasingly expensive. The evidence does not show that every affordable city is disappearing or that every student faces the same burden. Dresden remains an important exception, and students’ housing arrangements differ considerably. The strongest conclusion is that lower-cost university alternatives are becoming less secure in some locations. This matters because dedicated student accommodation reaches only a minority of students. Improving the situation requires more than reacting to the most expensive cities. It requires early monitoring of rapidly changing markets, expanded student accommodation and better local evidence on student income and housing costs.
+
+# Data sources and reproducibility {.appendix}
+
+The analysis uses:
+
+- [GREIX rental-market data](https://www.kielinstitut.de/research/research-centers/macroeconomics/macrofinance/rental-price-index/)
+- [EUROSTUDENT 8 Topic E: Housing Situation](https://database.eurostudent.eu/drm/)
+
+The complete analysis code, report, presentation and visualisations are included in the repository.
+
+# References {.unnumbered .appendix}
+
+Ammann, I. (2021). Wohnungs-Und Immobilienmarkte in Deutschland 2020.
+
+Ehrhardt, D., Eichhorn, S., Koomen, E., & Jehling, M. (2026). Anticipating future incremental densification: A parcel-level modelling framework for urban planning. Cities, 180, 107770.
+
+Göhausen, J. (2024). Essays on higher education and the housing market.
+
+Leishman, C., & Goel, S. (2025). Amenities and housing market dynamics: Implications for population change, urban attractiveness, innovation, and productivity. Urban Studies, 62(7), 1269-1292.
+
+Sani, A., Mohammed, M. I., & Usman, H. (2023). Locational, neighbourhood and physical characteristics of residential rental properties: A review. Journal of Commerce, Management, and Tourism Studies, 2(3), 143-154.
+
+
 ::: {#refs}
 :::
-
-
-```{r}
-library(dplyr)
-library(ggplot2)
-
-# Merge the current rent data and the growth data
-quadrant_data <- growth_data |>
-  left_join(bar_data, by = "City")
-
-# Create the Quadrant Plot
-p_quadrant <- ggplot(quadrant_data, aes(x = Avg_Rent_Index, y = rent_change)) +
-  geom_point(color = "#D32F2F", size = 3, alpha = 0.8) +
-  geom_text(aes(label = City), vjust = -0.8, size = 3, check_overlap = TRUE) +
-  # Add crosshairs at the average values to create quadrants
-  geom_vline(xintercept = mean(quadrant_data$Avg_Rent_Index), linetype = "dashed", color = "gray50") +
-  geom_hline(yintercept = mean(quadrant_data$rent_change), linetype = "dashed", color = "gray50") +
-  theme_minimal() +
-  labs(
-    title = "The Affordability Gap: Rent Level vs. Rent Growth",
-    subtitle = "Top-Right: Expensive & Rising Fast | Bottom-Left: Affordable & Stable",
-    x = "Current Average Rent Index",
-    y = "Absolute Rent Growth Over Time"
-  )
-
-print(p_quadrant)
-
-```
-
-
-
