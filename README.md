@@ -53,6 +53,8 @@ The main variables include:
 
 The main city comparison uses complete annual nominal observations from **2015 to 2025**.
 
+Link: https://www.kielinstitut.de/research/research-centers/macroeconomics/macrofinance/rental-price-index/
+
 ### EUROSTUDENT 8
 
 The project also uses **EUROSTUDENT 8 Topic E: Housing Situation** to provide student-specific context.
@@ -65,7 +67,7 @@ The data describe the proportion of students in Germany who live:
 - With other people
 - Alone
 
-The EUROSTUDENT data are national and are therefore not merged directly with individual German cities.
+  Link: https://database.eurostudent.eu/drm/
 
 ## Selected university cities
 
